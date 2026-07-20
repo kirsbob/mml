@@ -1,0 +1,692 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-bs-theme="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>FundPilot AI - Dashboard</title>
+<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+<style>
+:root { --sidebar-width: 240px; }
+body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+.sidebar { width: var(--sidebar-width); position: fixed; top: 0; left: 0; height: 100vh; z-index: 100; overflow-y: auto; }
+.main { margin-left: var(--sidebar-width); }
+@media (max-width: 768px) {
+  .sidebar { width: 100%; height: auto; position: relative; }
+  .main { margin-left: 0; }
+  .sidebar .nav { flex-direction: row; flex-wrap: wrap; font-size: 0.85rem; }
+  .sidebar h4 { font-size: 1rem; }
+  .stat-card h3 { font-size: 1.2rem; }
+  .table { font-size: 0.8rem; }
+  .sidebar-toggle { display: block; }
+}
+@media (min-width: 769px) {
+  .sidebar-toggle { display: none; }
+}
+.stat-card { border-left: 4px solid var(--bs-primary); }
+.stat-card.warning { border-left-color: var(--bs-warning); }
+.stat-card.success { border-left-color: var(--bs-success); }
+.stat-card.danger { border-left-color: var(--bs-danger); }
+#loading { display: none; }
+.htmx-request#loading { display: block; }
+.htmx-request .spinner-border { display: inline-block; }
+</style>
+</head>
+<body>
+<div class="sidebar bg-body-tertiary border-end p-3">
+  <div class="d-flex justify-content-between align-items-center mb-2">
+    <h4 class="mb-0"><span class="text-primary">◆</span> FundPilot</h4>
+    <button class="btn btn-sm btn-outline-secondary sidebar-toggle" onclick="toggleSidebar()">☰</button>
+  </div>
+  <nav class="nav flex-column" id="sidebar-nav">
+    <a class="nav-link active" href="#" data-section="overview">📊 总览</a>
+    <a class="nav-link" href="#" data-section="portfolio">💼 组合</a>
+    <a class="nav-link" href="#" data-section="funds">🔍 基金</a>
+    <a class="nav-link" href="#" data-section="risk">⚠️ 风控</a>
+    <a class="nav-link" href="#" data-section="reports">📄 报告</a>
+    <a class="nav-link" href="#" data-section="digest">📧 邮件预览</a>
+    <a class="nav-link" href="#" data-section="ai-analysis">🤖 AI分析</a>
+    <a class="nav-link" href="#" data-section="trading">🔄 手工交易</a>
+    <a class="nav-link" href="#" data-section="learning">🧠 自动优化</a>
+    <a class="nav-link" href="#" data-section="settings">⚙️ 设置</a>
+    <a class="nav-link" href="#" data-section="system-logs">📋 系统日志</a>
+    <hr>
+    <a class="nav-link small text-secondary" href="/docs" target="_blank">API 文档</a>
+  </nav>
+</div>
+
+<div class="main p-4">
+  <div class="d-flex justify-content-between align-items-center mb-4">
+    <h3 id="page-title">📊 总览</h3>
+    <div>
+      <span class="badge bg-secondary me-2" id="version-badge">v1.0.0</span>
+      <button class="btn btn-outline-primary btn-sm" onclick="refreshAll()">🔄 刷新</button>
+    </div>
+  </div>
+
+  <div id="loading" class="text-center py-5">
+    <div class="spinner-border text-primary" role="status"></div>
+  </div>
+
+  <!-- Overview Section -->
+  <div id="section-overview" class="section-content">
+    <div class="row g-3 mb-4" id="stat-cards"></div>
+    <div class="row g-3">
+      <div class="col-md-8"><div class="card"><div class="card-body"><canvas id="portfolioChart" height="250"></canvas></div></div></div>
+      <div class="col-md-4"><div class="card"><div class="card-body"><h6>⚡ 最近告警</h6><div id="alert-list"><p class="text-secondary small">暂无数据</p></div></div></div></div>
+    </div>
+  </div>
+
+  <!-- Portfolio Section -->
+  <div id="section-portfolio" class="section-content" style="display:none">
+    <div class="card mb-3"><div class="card-body">
+      <div class="d-flex justify-content-between"><h5>我的组合</h5><button class="btn btn-sm btn-primary" onclick="showCreatePortfolio()">+ 新建</button></div>
+      <div id="portfolio-list" class="mt-3"><p class="text-secondary">加载中...</p></div>
+    </div></div>
+    <div class="card"><div class="card-body">
+      <h5>再平衡建议</h5>
+      <div class="mb-2">
+        <input type="number" id="threshold-input" class="form-control form-control-sm d-inline-block w-auto" value="0.05" step="0.01">
+        <button class="btn btn-sm btn-outline-warning" onclick="runRebalance()">计算再平衡</button>
+      </div>
+      <div id="rebalance-result"><p class="text-secondary small">设置阈值后点击计算</p></div>
+    </div></div>
+  </div>
+
+  <!-- Funds Section -->
+  <div id="section-funds" class="section-content" style="display:none">
+    <div class="input-group mb-3">
+      <input type="text" id="fund-search-input" class="form-control" placeholder="搜索基金代码或名称...">
+      <button class="btn btn-primary" onclick="searchFunds()">搜索</button>
+    </div>
+    <div id="fund-list"><p class="text-secondary">输入关键词搜索</p></div>
+  </div>
+
+  <!-- Risk Section -->
+  <div id="section-risk" class="section-content" style="display:none">
+    <div class="row g-3">
+      <div class="col-md-6">
+        <div class="card"><div class="card-body">
+          <h5>风控规则</h5>
+          <div id="rule-list"><p class="text-secondary">加载中...</p></div>
+        </div></div>
+      </div>
+      <div class="col-md-6">
+        <div class="card"><div class="card-body">
+          <h5>未解决告警</h5>
+          <div id="alert-list-full"><p class="text-secondary">加载中...</p></div>
+        </div></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Reports Section -->
+  <div id="section-reports" class="section-content" style="display:none">
+    <div class="card mb-3"><div class="card-body">
+      <div class="d-flex justify-content-between"><h5>报告</h5>
+        <div>
+          <select id="report-type-select" class="form-select form-select-sm d-inline-block w-auto">
+            <option value="daily">日报</option><option value="weekly">周报</option><option value="monthly">月报</option>
+          </select>
+          <button class="btn btn-sm btn-primary" onclick="generateReport()">生成</button>
+        </div>
+      </div>
+      <div id="report-list" class="mt-3"><p class="text-secondary">加载中...</p></div>
+    </div></div>
+    <div class="card"><div class="card-body">
+      <h5>报告内容</h5>
+      <div id="report-detail"><p class="text-secondary small">点击上方报告查看详情</p></div>
+    </div></div>
+  </div>
+
+  <!-- Digest Preview Section -->
+  <div id="section-digest" class="section-content" style="display:none">
+    <div class="card mb-3"><div class="card-body">
+      <div class="d-flex justify-content-between align-items-center">
+        <h5 class="mb-0">📧 每日邮件预览</h5>
+        <button class="btn btn-sm btn-primary" onclick="loadDigestPreview()">🔄 重新生成</button>
+      </div>
+      <p class="text-secondary small mt-2 mb-0">这是系统将发到邮箱的 HTML 内容预览，不实际发送邮件。</p>
+    </div></div>
+    <div class="card"><div class="card-body">
+      <div id="digest-preview"><p class="text-secondary">点击「重新生成」预览邮件内容</p></div>
+    </div></div>
+  </div>
+
+  <!-- Settings Section -->
+  <div id="section-settings" class="section-content" style="display:none">
+    <div class="card mb-3"><div class="card-body">
+      <h5>⚙️ 系统设置</h5>
+      <div id="settings-content"><p class="text-secondary">加载中...</p></div>
+    </div></div>
+  </div>
+
+  <!-- System Logs Section -->
+  <div id="section-system-logs" class="section-content" style="display:none">
+    <div class="card"><div class="card-body">
+      <div class="d-flex justify-content-between">
+        <h5>📋 系统日志</h5>
+        <button class="btn btn-sm btn-outline-primary" onclick="loadSystemLogs()">🔄 刷新</button>
+      </div>
+      <div id="system-log-list" class="mt-3"><p class="text-secondary">加载中...</p></div>
+    </div></div>
+  </div>
+
+  <!-- Learning Section -->
+  <div id="section-learning" class="section-content" style="display:none">
+    <div class="row g-3 mb-3">
+      <div class="col-md-6">
+        <div class="card"><div class="card-body">
+          <h5>📊 绩效指标</h5>
+          <div id="learning-metrics"><p class="text-secondary">加载中...</p></div>
+        </div></div>
+      </div>
+      <div class="col-md-6">
+        <div class="card"><div class="card-body">
+          <div class="d-flex justify-content-between">
+            <h5>🔧 参数优化</h5>
+            <button class="btn btn-sm btn-outline-primary" onclick="runOptimization()">运行优化</button>
+          </div>
+          <div id="optimization-result"><p class="text-secondary">点击运行优化</p></div>
+        </div></div>
+      </div>
+    </div>
+    <div class="card"><div class="card-body">
+      <h5>💡 改进建议</h5>
+      <div id="suggestion-list"><p class="text-secondary">加载中...</p></div>
+    </div></div>
+  </div>
+
+  <!-- AI Analysis Section -->
+  <div id="section-ai-analysis" class="section-content" style="display:none">
+    <div class="card mb-3"><div class="card-body">
+      <h5>🤖 AI 分析报告</h5>
+      <div id="ai-analysis-summary"><p class="text-secondary">运行 pipeline 后自动生成</p></div>
+      <button class="btn btn-sm btn-outline-primary mt-2" onclick="loadAIAnalysis()">🔄 刷新</button>
+    </div></div>
+    <div class="card"><div class="card-body">
+      <h5>📦 Agent 详细输出</h5>
+      <div id="ai-analysis-detail"><p class="text-secondary small">点击刷新查看各 Agent 输出</p></div>
+    </div></div>
+  </div>
+
+  <!-- Trading Section -->
+  <div id="section-trading" class="section-content" style="display:none">
+    <div class="row g-3 mb-3">
+      <div class="col-12">
+        <div class="card"><div class="card-body">
+          <div class="d-flex justify-content-between align-items-center">
+            <h5 class="mb-0">📋 今日交易指令</h5>
+            <div>
+              <button class="btn btn-sm btn-outline-warning me-2" onclick="generateTradingInstructions()">🔄 生成指令</button>
+              <button class="btn btn-sm btn-outline-info" onclick="loadTradingReport()">📊 生成报告</button>
+            </div>
+          </div>
+          <div id="trading-instructions" class="mt-3"><p class="text-secondary">点击生成指令查看今日建议</p></div>
+        </div></div>
+      </div>
+    </div>
+    <div class="row g-3">
+      <div class="col-md-6">
+        <div class="card"><div class="card-body">
+          <h5>📦 账户概览</h5>
+          <div id="trading-account-info"><p class="text-secondary">加载中...</p></div>
+        </div></div>
+      </div>
+      <div class="col-md-6">
+        <div class="card"><div class="card-body">
+          <h5>🪙 持仓</h5>
+          <div id="trading-positions"><p class="text-secondary">加载中...</p></div>
+        </div></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const API = "/api/v1";
+let portfolioChart = null;
+let currentSection = "overview";
+
+// Navigation
+document.querySelectorAll(".nav-link[data-section]").forEach(a => {
+  a.addEventListener("click", e => {
+    e.preventDefault();
+    document.querySelectorAll(".nav-link").forEach(l => l.classList.remove("active"));
+    a.classList.add("active");
+    document.querySelectorAll(".section-content").forEach(s => s.style.display = "none");
+    currentSection = a.dataset.section;
+    document.getElementById("section-" + currentSection).style.display = "block";
+    document.getElementById("page-title").textContent = a.textContent;
+    loadSection(currentSection);
+  });
+});
+
+function loadSection(section) {
+  if (section === "overview") loadOverview();
+  else if (section === "portfolio") loadPortfolios();
+  else if (section === "funds") {}
+  else if (section === "risk") loadRisk();
+  else if (section === "reports") loadReports();
+  else if (section === "digest") loadDigestPreview();
+  else if (section === "ai-analysis") loadAIAnalysis();
+  else if (section === "settings") loadSettings();
+  else if (section === "system-logs") loadSystemLogs();
+  else if (section === "trading") loadTradingInstructions();
+  else if (section === "learning") loadLearning();
+}
+
+async function apiGet(path) {
+  const res = await fetch(API + path);
+  return res.json();
+}
+
+async function apiPost(path, body) {
+  const res = await fetch(API + path, { method: "POST", headers: {"Content-Type":"application/json"}, body: JSON.stringify(body) });
+  return res.json();
+}
+
+// Overview
+async function loadOverview() {
+  document.getElementById("loading").style.display = "block";
+  try {
+    const [health, funds, portfolios, alerts, reports] = await Promise.all([
+      apiGet("/system/health"), apiGet("/funds"),
+      apiGet("/portfolios"), apiGet("/risk/alerts?unresolved=true"),
+      apiGet("/reports"),
+    ]);
+    const cards = document.getElementById("stat-cards");
+    cards.innerHTML = `
+      <div class="col-md-3"><div class="card stat-card"><div class="card-body"><h6>基金</h6><h3>${(funds.data||[]).length}</h3></div></div></div>
+      <div class="col-md-3"><div class="card stat-card success"><div class="card-body"><h6>组合</h6><h3>${(portfolios.data||[]).length}</h3></div></div></div>
+      <div class="col-md-3"><div class="card stat-card warning"><div class="card-body"><h6>告警</h6><h3>${(alerts.data||[]).length}</h3></div></div></div>
+      <div class="col-md-3"><div class="card stat-card"><div class="card-body"><h6>报告</h6><h3>${(reports.data||[]).length}</h3></div></div></div>
+    `;
+    const alertsDiv = document.getElementById("alert-list");
+    if ((alerts.data||[]).length === 0) alertsDiv.innerHTML = '<p class="text-secondary small">暂无未解决告警 ✅</p>';
+    else alertsDiv.innerHTML = alerts.data.slice(0,5).map(a => `<div class="alert alert-${a.severity==='critical'?'danger':a.severity==='error'?'warning':'info'} py-1 px-2 mb-1 small">${a.title}</div>`).join("");
+
+    if (portfolioChart) portfolioChart.destroy();
+    const ctx = document.getElementById("portfolioChart").getContext("2d");
+    portfolioChart = new Chart(ctx, {
+      type: "doughnut",
+      data: { labels: ["暂无数据"], datasets: [{ data: [1], backgroundColor: ["#6c757d"] }] },
+      options: { responsive: true, plugins: { legend: { position: "bottom" } } }
+    });
+  } catch(e) { console.error(e); document.getElementById("stat-cards").innerHTML = '<div class="alert alert-danger small">加载失败，详情查看控制台（F12）</div>'; }
+  document.getElementById("loading").style.display = "none";
+}
+
+// Portfolio
+async function loadPortfolios() {
+  const div = document.getElementById("portfolio-list");
+  try {
+    const res = await apiGet("/portfolios");
+    const ps = res.data || [];
+    if (ps.length === 0) { div.innerHTML = '<p class="text-secondary">暂无组合，点击上方新建</p>'; return; }
+    div.innerHTML = ps.map(p => `<div class="list-group-item d-flex justify-content-between"><span>${p.name}</span><span class="badge bg-secondary">ID:${p.id}</span></div>`).join("");
+  } catch(e) { div.innerHTML = '<p class="text-danger">加载失败</p>'; }
+}
+
+async function runRebalance() {
+  const div = document.getElementById("rebalance-result");
+  const threshold = parseFloat(document.getElementById("threshold-input").value) || 0.05;
+  div.innerHTML = '<p class="text-secondary">计算中...</p>';
+  try {
+    const portfolios = await apiGet("/portfolios");
+    const p = (portfolios.data||[])[0];
+    if (!p) { div.innerHTML = '<p class="text-secondary">请先创建组合</p>'; return; }
+    const res = await apiPost(`/portfolios/${p.id}/rebalance`, { threshold, method: "threshold" });
+    const sug = res.data;
+    if (!sug || sug.total_trades === 0) { div.innerHTML = '<p class="text-success">✅ 当前配置合理，无需调整</p>'; return; }
+    div.innerHTML = `<p>建议 ${sug.total_trades} 笔调仓：${sug.actions.map(a => `<span class="badge bg-${a.action==='buy'?'success':'danger'} me-1">${a.action.toUpperCase()} ${a.fund_name||a.fund_code}</span>`).join("")}</p>`;
+  } catch(e) { div.innerHTML = '<p class="text-danger">计算失败</p>'; }
+}
+
+function showCreatePortfolio() {
+  const name = prompt("组合名称：");
+  if (!name) return;
+  apiPost("/portfolios", { name }).then(() => loadPortfolios()).catch(() => alert("创建失败"));
+}
+
+// Funds
+async function searchFunds() {
+  const q = document.getElementById("fund-search-input").value;
+  const div = document.getElementById("fund-list");
+  if (!q) { div.innerHTML = '<p class="text-secondary">输入关键词搜索</p>'; return; }
+  div.innerHTML = '<p class="text-secondary">搜索中...</p>';
+  try {
+    const res = await apiGet("/funds?keyword=" + encodeURIComponent(q));
+    const fs = res.data || [];
+    if (fs.length === 0) { div.innerHTML = '<p class="text-secondary">未找到基金</p>'; return; }
+    div.innerHTML = '<div class="list-group">' + fs.map(f => `<div class="list-group-item"><strong>${f.code}</strong> ${f.name} <span class="badge bg-info">${f.fund_type||'-'}</span></div>`).join("") + '</div>';
+  } catch(e) { div.innerHTML = '<p class="text-danger">搜索失败</p>'; }
+}
+document.getElementById("fund-search-input")?.addEventListener("keyup", e => { if (e.key === "Enter") searchFunds(); });
+
+// Risk
+async function loadRisk() {
+  try {
+    const [rules, alerts] = await Promise.all([apiGet("/risk/rules"), apiGet("/risk/alerts?unresolved=true")]);
+    document.getElementById("rule-list").innerHTML = (rules.data||[]).length === 0 ? '<p class="text-secondary">暂无规则</p>' :
+      '<div class="list-group">' + rules.data.map(r => `<div class="list-group-item"><strong>${r.name}</strong> <span class="badge bg-${r.severity==='critical'?'danger':'warning'}">${r.severity}</span> <code>${r.rule_type}</code></div>`).join("") + '</div>';
+    document.getElementById("alert-list-full").innerHTML = (alerts.data||[]).length === 0 ? '<p class="text-secondary">✅ 无未解决告警</p>' :
+      '<div class="list-group">' + alerts.data.map(a => `<div class="list-group-item list-group-item-${a.severity==='critical'?'danger':a.severity==='error'?'warning':'info'}">${a.title}</div>`).join("") + '</div>';
+  } catch(e) {}
+}
+
+// Reports
+async function loadReports() {
+  try {
+    const res = await apiGet("/reports");
+    const rs = res.data || [];
+    const div = document.getElementById("report-list");
+    if (rs.length === 0) { div.innerHTML = '<p class="text-secondary">暂无报告</p>'; return; }
+    div.innerHTML = '<div class="list-group">' + rs.slice(0, 20).map(r => `
+      <a href="#" class="list-group-item list-group-item-action d-flex justify-content-between" onclick="openReport(${r.id});return false;">
+        <span><strong>${(r.title||r.report_type)}</strong><br><span class="small text-secondary">${(r.report_date||'')} · ${r.generated_at||''}</span></span>
+        <span class="badge bg-${r.report_type==='daily'?'primary':r.report_type==='weekly'?'info':'success'}">${r.report_type}</span>
+      </a>`).join("") + '</div>';
+  } catch(e) { document.getElementById("report-list").innerHTML = '<p class="text-danger">加载失败</p>'; }
+}
+
+async function openReport(id) {
+  const div = document.getElementById("report-detail");
+  div.innerHTML = '<p class="text-secondary">加载中...</p>';
+  try {
+    const res = await apiGet("/reports/" + id);
+    const r = res.data;
+    if (!r) { div.innerHTML = '<p class="text-secondary">报告不存在</p>'; return; }
+    const sections = [];
+    if (r.summary) sections.push(`<h6>摘要</h6><p>${escHtml(r.summary)}</p>`);
+    if (r.market_review) sections.push(`<h6>市场回顾</h6><div class="small">${renderMarkdown(r.market_review)}</div>`);
+    if (r.fund_analysis) sections.push(`<h6>基金分析</h6><div class="small">${renderMarkdown(r.fund_analysis)}</div>`);
+    if (r.portfolio_analysis) sections.push(`<h6>组合分析</h6><div class="small">${renderMarkdown(r.portfolio_analysis)}</div>`);
+    if (r.risk_analysis) sections.push(`<h6>风险分析</h6><div class="small">${renderMarkdown(r.risk_analysis)}</div>`);
+    if (r.suggestions) sections.push(`<h6>下阶段建议</h6><div class="small">${renderMarkdown(r.suggestions)}</div>`);
+    div.innerHTML = `<div class="d-flex justify-content-between"><h6>${r.title}</h6><a href="/api/v1/reports/${id}/download?fmt=html" class="btn btn-sm btn-outline-primary" target="_blank">📥 下载HTML</a></div>` + (sections.join("<hr>") || '<p class="text-secondary small">无内容</p>');
+  } catch(e) { div.innerHTML = '<p class="text-danger">加载失败</p>'; }
+}
+
+async function generateReport() {
+  const type = document.getElementById("report-type-select").value;
+  const btn = event.target;
+  btn.disabled = true;
+  btn.textContent = "生成中...";
+  try {
+    await apiPost(`/reports/generate?report_type=${type}&user_id=1&portfolio_id=1`);
+    await loadReports();
+  } catch(e) { alert("生成失败"); }
+  btn.disabled = false;
+  btn.textContent = "生成";
+}
+
+// Digest preview
+async function loadDigestPreview() {
+  const div = document.getElementById("digest-preview");
+  div.innerHTML = '<p class="text-secondary">生成中...（可能需要几秒）</p>';
+  try {
+    const res = await apiGet("/system/digest-preview?user_id=1");
+    const data = res.data;
+    if (!data || !data.html) { div.innerHTML = '<p class="text-secondary">无法生成预览</p>'; return; }
+    div.innerHTML = `<div class="ratio ratio-16x9"><iframe srcdoc="${attrEscape(data.html)}" style="background:#fff;border:1px solid #dee2e6;border-radius:6px"></iframe></div>
+      <div class="mt-2 small text-secondary">AI综述：${escHtml(data.ai_summary||'(无)')}</div>`;
+  } catch(e) { div.innerHTML = '<p class="text-danger">生成失败（请确认服务正常）</p>'; }
+}
+
+// Settings
+async function loadSettings() {
+  const div = document.getElementById("settings-content");
+  div.innerHTML = '<p class="text-secondary">加载中...</p>';
+  try {
+    const cfg = await apiGet("/system/config");
+    div.innerHTML = `
+      <table class="table table-sm table-borderless">
+        <tr><td>版本</td><td>${cfg.version}</td></tr>
+        <tr><td>AI Provider</td><td>${cfg.ai_provider}</td></tr>
+        <tr><td>SMTP</td><td>${cfg.smtp_enabled ? '✅ 已启用 ('+cfg.smtp_to+')' : '❌ 已关闭'}</td></tr>
+        <tr><td>调度器</td><td>${cfg.scheduler_enabled ? '✅ 已启用' : '❌ 已关闭'}</td></tr>
+        <tr><td>采集时间</td><td>${cfg.collect_time}</td></tr>
+        <tr><td>盘前邮件</td><td>${cfg.morning_time}</td></tr>
+        <tr><td>尾盘建议</td><td>${cfg.midday_time}</td></tr>
+        <tr><td>每日复盘</td><td>${cfg.evening_time}</td></tr>
+        <tr><td>持仓基金</td><td>8 只</td></tr>
+        <tr><td>数据源</td><td>AKShare + 东方财富 + 天天基金</td></tr>
+      </table>
+      <p class="small text-secondary mt-3">修改 .env 文件 → 重启服务后生效。</p>`;
+  } catch(e) { div.innerHTML = '<p class="text-danger">加载失败</p>'; }
+}
+
+function toggleSidebar() {
+  const nav = document.getElementById("sidebar-nav");
+  nav.style.display = nav.style.display === "none" ? "flex" : "none";
+}
+
+async function runPipeline() {
+  await apiPost("/system/run-pipeline", {collect_navs: false, send_email: false});
+}
+
+// AI Analysis
+async function loadAIAnalysis() {
+  try {
+    const res = await apiGet("/system/digest-preview?user_id=1");
+    const data = res.data;
+    if (!data) { document.getElementById("ai-analysis-summary").innerHTML = '<p class="text-secondary">暂无数据</p>'; return; }
+    const agents = data.agents?.results || {};
+    const aiSummary = data.ai_summary || "";
+    let html = `<div class="mb-2"><strong>AI综述：</strong><p class="small">${escHtml(aiSummary)}</p></div>`;
+    let detail = "";
+    for (const [name, summary] of Object.entries(agents)) {
+      detail += `<div class="mb-1"><strong>${name}</strong><br><span class="small">${escHtml(summary || "")}</span></div>`;
+    }
+    document.getElementById("ai-analysis-summary").innerHTML = html;
+    document.getElementById("ai-analysis-detail").innerHTML = detail || '<p class="text-secondary small">无 Agent 输出</p>';
+  } catch(e) {
+    document.getElementById("ai-analysis-summary").innerHTML = '<p class="text-danger">加载失败。运行 pipeline 后再试。</p>';
+  }
+}
+
+// System logs
+async function loadSystemLogs() {
+  try {
+    const res = await apiGet("/system/logs?limit=50");
+    const logs = res.data || [];
+    const div = document.getElementById("system-log-list");
+    if (logs.length === 0) { div.innerHTML = '<p class="text-secondary">暂无日志</p>'; return; }
+    div.innerHTML = '<div class="table-responsive"><table class="table table-sm"><thead><tr><th>时间</th><th>级别</th><th>模块</th><th>操作</th></tr></thead><tbody>' +
+      logs.slice(0, 50).map(l => `<tr><td class="small">${escHtml(l.created_at||'')}</td><td><span class="badge bg-${l.level==='ERROR'?'danger':l.level==='WARNING'?'warning':'secondary'}">${escHtml(l.level)}</span></td><td>${escHtml(l.module)}</td><td class="small">${escHtml(l.action)}</td></tr>`).join("") +
+      '</tbody></table></div>';
+  } catch(e) { document.getElementById("system-log-list").innerHTML = '<p class="text-danger">加载失败</p>'; }
+}
+
+function escHtml(s) {
+  return String(s||"").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+}
+function attrEscape(s) {
+  return String(s||"").replace(/&/g,"&amp;").replace(/"/g,"&quot;").replace(/</g,"&lt;");
+}
+function renderMarkdown(md) {
+  return escHtml(md||"").replace(/\n/g, "<br>");
+}
+
+function refreshAll() { loadSection(currentSection); }
+
+// Trading
+async function loadTradingAccount() {
+  try {
+    const res = await apiGet("/trading/account");
+    const acc = res.data;
+    document.getElementById("trading-account-info").innerHTML = `
+      <table class="table table-sm table-borderless">
+        <tr><td>现金余额</td><td><strong>¥${acc.cash_balance?.toLocaleString() || 0}</strong></td></tr>
+        <tr><td>总资产</td><td><strong>¥${acc.total_value?.toLocaleString() || 0}</strong></td></tr>
+        <tr><td>初始资金</td><td>¥${acc.initial_capital?.toLocaleString() || 0}</td></tr>
+        <tr><td>总收益</td><td class="${(acc.total_return||0) >= 0 ? 'text-success' : 'text-danger'}"><strong>${acc.total_return >= 0 ? '+' : ''}${(acc.total_return||0).toFixed(2)}</strong></td></tr>
+        <tr><td>收益率</td><td class="${(acc.return_pct||0) >= 0 ? 'text-success' : 'text-danger'}"><strong>${(acc.return_pct||0).toFixed(2)}%</strong></td></tr>
+      </table>`;
+  } catch(e) {
+    document.getElementById("trading-account-info").innerHTML = '<p class="text-danger">加载失败</p>';
+  }
+}
+
+async function loadTradingPositions() {
+  try {
+    const res = await apiGet("/trading/positions");
+    const positions = res.data || [];
+    const div = document.getElementById("trading-positions");
+    if (positions.length === 0) {
+      div.innerHTML = '<p class="text-secondary">暂无持仓</p>';
+      return;
+    }
+    div.innerHTML = `<div class="table-responsive"><table class="table table-sm">
+      <thead><tr><th>基金ID</th><th>份额</th><th>成本</th><th>现价</th><th>市值</th><th>收益率</th></tr></thead>
+      <tbody>${positions.map(p => `
+        <tr>
+          <td>${p.fund_id}</td><td>${p.shares}</td>
+          <td>${p.avg_cost?.toFixed(4) || '-'}</td>
+          <td>${p.current_price?.toFixed(4) || '-'}</td>
+          <td>¥${p.current_value?.toFixed(2) || 0}</td>
+          <td class="${(p.return_pct||0) >= 0 ? 'text-success' : 'text-danger'}">${(p.return_pct||0).toFixed(2)}%</td>
+        </tr>`).join("")}
+      </tbody></table></div>`;
+  } catch(e) {
+    document.getElementById("trading-positions").innerHTML = '<p class="text-danger">加载失败</p>';
+  }
+}
+
+async function loadTradingInstructions() {
+  document.getElementById("loading").style.display = "block";
+  try {
+    await Promise.all([loadTradingAccount(), loadTradingPositions(), loadPendingInstructions()]);
+  } catch(e) { console.error(e); }
+  document.getElementById("loading").style.display = "none";
+}
+
+async function loadPendingInstructions() {
+  try {
+    const res = await apiGet("/trading/manual/instructions");
+    const list = res.data || [];
+    const div = document.getElementById("trading-instructions");
+    if (list.length === 0) {
+      div.innerHTML = '<p class="text-secondary">今日暂无待执行指令，点击「生成指令」生成建议</p>';
+      return;
+    }
+    div.innerHTML = `<div class="table-responsive"><table class="table table-sm">
+      <thead><tr><th>#</th><th>方向</th><th>基金ID</th><th>份额</th><th>预估金额</th><th>原因</th><th>优先级</th><th>状态</th><th>操作</th></tr></thead>
+      <tbody>${list.map(i => `
+        <tr>
+          <td>${i.id}</td>
+          <td><span class="badge bg-${i.direction==='buy'?'success':'danger'}">${i.direction==='buy'?'买入':'卖出'}</span></td>
+          <td>${i.fund_id}</td>
+          <td>${i.shares}</td>
+          <td>¥${i.estimated_amount?.toFixed(2) || 0}</td>
+          <td class="small">${i.reason}</td>
+          <td><span class="badge bg-${i.priority==='high'?'warning':'secondary'}">${i.priority}</span></td>
+          <td>${i.status === 'pending' ? '待执行' : i.status === 'executed' ? '已执行' : '已跳过'}</td>
+          <td>${i.status === 'pending' ? `<button class="btn btn-sm btn-success me-1" onclick="markInstruction(${i.id},'executed')">✅执行</button><button class="btn btn-sm btn-secondary" onclick="markInstruction(${i.id},'skipped')">⏭跳过</button>` : '-'}</td>
+        </tr>`).join("")}
+      </tbody></table></div>`;
+  } catch(e) {
+    document.getElementById("trading-instructions").innerHTML = '<p class="text-danger">加载失败</p>';
+  }
+}
+
+async function generateTradingInstructions() {
+  const btn = event.target;
+  btn.disabled = true;
+  btn.textContent = "生成中...";
+  try {
+    await apiGet("/trading/manual/generate");
+    await loadPendingInstructions();
+  } catch(e) { alert("生成失败"); }
+  btn.disabled = false;
+  btn.textContent = "🔄 生成指令";
+}
+
+async function markInstruction(id, status) {
+  await apiPost(`/trading/manual/instructions/${id}`, { status });
+  await loadPendingInstructions();
+}
+
+async function loadTradingReport() {
+  try {
+    const res = await apiGet("/trading/manual/report");
+    const data = res.data;
+    alert(data.message);
+  } catch(e) { alert("生成报告失败"); }
+}
+
+// Learning
+async function loadLearning() {
+  document.getElementById("loading").style.display = "block";
+  try {
+    await Promise.all([loadLearningMetrics(), loadSuggestions()]);
+  } catch(e) { console.error(e); }
+  document.getElementById("loading").style.display = "none";
+}
+
+async function loadLearningMetrics() {
+  try {
+    const res = await apiGet("/learning/metrics");
+    const m = res.data;
+    document.getElementById("learning-metrics").innerHTML = `
+      <table class="table table-sm table-borderless">
+        <tr><td>总资产</td><td><strong>¥${(m.total_value||0).toLocaleString()}</strong></td></tr>
+        <tr><td>现金余额</td><td>¥${(m.cash_balance||0).toLocaleString()}</td></tr>
+        <tr><td>总收益</td><td class="${(m.return_pct||0)>=0?'text-success':'text-danger'}">${(m.return_pct||0).toFixed(2)}%</td></tr>
+        <tr><td>持仓数</td><td>${m.position_count||0}</td></tr>
+      </table>`;
+  } catch(e) {
+    document.getElementById("learning-metrics").innerHTML = '<p class="text-danger">加载失败</p>';
+  }
+}
+
+async function loadSuggestions() {
+  try {
+    const res = await apiGet("/learning/suggestions");
+    const list = res.data || [];
+    const div = document.getElementById("suggestion-list");
+    if (list.length === 0) {
+      div.innerHTML = '<p class="text-secondary">暂无建议</p>';
+      return;
+    }
+    div.innerHTML = list.map(s => `
+      <div class="alert alert-${s.priority==='high'?'warning':s.priority==='medium'?'info':'secondary'} mb-2">
+        <div class="d-flex justify-content-between">
+          <strong>${s.title}</strong>
+          <span class="badge bg-${s.priority==='high'?'danger':s.priority==='medium'?'warning':'secondary'}">${s.priority}</span>
+        </div>
+        <p class="mb-1 small">${s.description}</p>
+        <p class="mb-0 small text-info">${s.action}</p>
+      </div>
+    `).join("");
+  } catch(e) {
+    document.getElementById("suggestion-list").innerHTML = '<p class="text-danger">加载失败</p>';
+  }
+}
+
+async function runOptimization() {
+  const btn = event.target;
+  btn.disabled = true;
+  btn.textContent = "优化中...";
+  try {
+    const res = await apiGet("/learning/optimize?threshold=0.05");
+    const opt = res.data;
+    document.getElementById("optimization-result").innerHTML = `
+      <table class="table table-sm table-borderless mt-2">
+        <tr><td>市场状态</td><td><span class="badge bg-${opt.market_regime==='volatile'?'danger':opt.market_regime==='bear'?'warning':'success'}">${opt.market_regime}</span></td></tr>
+        <tr><td>当前阈值</td><td>${(opt.current_threshold*100).toFixed(1)}%</td></tr>
+        <tr><td>建议阈值</td><td class="text-warning"><strong>${(opt.suggested_threshold*100).toFixed(1)}%</strong></td></tr>
+        <tr><td>置信度</td><td>${(opt.confidence*100).toFixed(0)}%</td></tr>
+        <tr><td>原因</td><td class="small">${opt.reason}</td></tr>
+      </table>`;
+  } catch(e) { alert("优化失败"); }
+  btn.disabled = false;
+  btn.textContent = "运行优化";
+}
+
+// Init
+loadOverview();
+</script>
+</body>
+</html>
