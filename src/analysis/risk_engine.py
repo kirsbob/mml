@@ -253,7 +253,7 @@ class RiskEngine:
         """Evaluate portfolio-level rules (max_position, industry_limit)."""
         rules = await self._rule_repo.list_enabled()
         portfolio_rules = [r for r in rules if r.rule_type in ("max_position", "industry_limit") and r.user_id == user_id]
-        evaluations: list[RuleEvaluation] = []
+        triggers: list[tuple[RiskRule, RuleEvaluation]] = []
 
         for rule in portfolio_rules:
             params: dict[str, Any] = {}
@@ -277,7 +277,7 @@ class RiskEngine:
                                 threshold_value=Decimal(str(max_pct)),
                                 message=f"基金 {p.get('fund_code','')} 仓位 {pct:.1f}% 超过上限 {max_pct:.0f}%",
                             )
-                            evaluations.append(evalu)
+                            triggers.append((rule, evalu))
 
             elif rule.rule_type == "industry_limit":
                 max_industry_pct = float(params.get("threshold", 50))
@@ -295,13 +295,14 @@ class RiskEngine:
                                 threshold_value=Decimal(str(max_industry_pct)),
                                 message=f"行业 {sec} 占比 {pct:.1f}% 超过上限 {max_industry_pct:.0f}%",
                             )
-                            evaluations.append(evalu)
+                            triggers.append((rule, evalu))
 
-        for e in evaluations:
+        result: list[RuleEvaluation] = []
+        for rule, e in triggers:
             if e.triggered:
                 await self._create_portfolio_alert(rule, e)
-
-        return evaluations
+                result.append(e)
+        return result
 
     async def _create_portfolio_alert(self, rule: RiskRule, evaluation: RuleEvaluation) -> RiskAlert:
         alert = RiskAlert(

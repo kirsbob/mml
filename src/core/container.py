@@ -132,12 +132,6 @@ class DIContainer:
     async def get_macro_analysis_repo(self) -> MacroAnalysisRepository:
         return MacroAnalysisRepository(await self._get_session())
 
-    async def get_advice_repo(self) -> AIAdviceRepository:
-        return AIAdviceRepository(await self._get_session())
-
-    async def get_rebalance_advice_repo(self) -> RebalanceAdviceRepository:
-        return RebalanceAdviceRepository(await self._get_session())
-
     async def get_portfolio_repo(self) -> PortfolioRepository:
         return PortfolioRepository(await self._get_session())
 
@@ -247,6 +241,7 @@ class DIContainer:
             SimulatedPositionRepository(await self._get_session()),
             SimulatedOrderRepository(await self._get_session()),
             await self.get_nav_repo(),
+            fund_repo=await self.get_fund_repo(),
         )
 
     async def get_pending_order_repo(self) -> PendingOrderRepository:
@@ -281,27 +276,25 @@ class DIContainer:
 
     def get_summary_agent(self) -> SummaryAgent:
         if "summary_agent" not in self._instances:
-            import logging
-
-            from src.llm.base import LLMProvider
-
-            llm: LLMProvider | None = None
-            try:
-                provider = self.get_llm()
-                if provider and settings.ai_provider in ("deepseek", "openai", "qwen"):
-                    api_key = getattr(settings, f"{settings.ai_provider}_api_key", "")
-                    if api_key:
-                        llm = provider
-            except Exception as exc:
-                logging.getLogger(__name__).info("LLM provider unavailable (%s); using rule-based summary", exc)
-                llm = None
-            self._instances["summary_agent"] = SummaryAgent(llm=llm)
+            self._instances["summary_agent"] = SummaryAgent(llm=self._resolve_llm())
         return self._instances["summary_agent"]
 
     def get_manager_agent(self) -> ManagerAgent:
         if "manager_agent" not in self._instances:
-            self._instances["manager_agent"] = build_manager_agent()
+            llm = self._resolve_llm()
+            self._instances["manager_agent"] = build_manager_agent(llm=llm)
         return self._instances["manager_agent"]
+
+    def _resolve_llm(self) -> LLMProvider | None:
+        try:
+            provider = self.get_llm()
+            if provider and settings.ai_provider in ("deepseek", "openai", "qwen"):
+                api_key = getattr(settings, f"{settings.ai_provider}_api_key", "")
+                if api_key:
+                    return provider
+        except Exception:
+            pass
+        return None
 
     async def get_pipeline_service(self) -> PipelineService:
         return PipelineService(

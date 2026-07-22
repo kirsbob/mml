@@ -74,3 +74,34 @@ async def portfolio_summary(
 ):
     summary = await engine.get_portfolio_summary(user_id)
     return {"data": summary}
+
+
+class RebalanceRequest(BaseModel):
+    target_weights: dict[int, float]
+
+
+@router.post("/rebalance")
+async def rebalance_portfolio(
+    body: RebalanceRequest,
+    user_id: int = Query(1),
+    engine: TradingEngine = Depends(get_trading_engine),
+):
+    weights = {k: Decimal(str(v)) for k, v in body.target_weights.items()}
+    results = await engine.rebalance(user_id, weights)
+    total_success = sum(1 for r in results if r["success"])
+    return {
+        "data": {
+            "total_orders": len(results),
+            "success_count": total_success,
+            "orders": results,
+            "message": f"调仓完成: {total_success}/{len(results)} 笔成功",
+        }
+    }
+
+
+@router.get("/valuation")
+async def tail_market_valuation():
+    """14:50 尾盘估值快照 - 基于配置驱动的多源实时估值。"""
+    from src.trading.tail_market_pipeline import run_tail_market_valuation
+    result = run_tail_market_valuation()
+    return result

@@ -20,7 +20,8 @@ class SimulatedAccount(Base):
     initial_capital: Mapped[Decimal] = mapped_column(Numeric(20, 4), default=Decimal("1000000"), comment="初始资金")
     cash_balance: Mapped[Decimal] = mapped_column(Numeric(20, 4), default=Decimal("1000000"), comment="现金余额")
     total_value: Mapped[Decimal | None] = mapped_column(Numeric(20, 4), nullable=True, comment="总资产")
-    total_return: Mapped[Decimal | None] = mapped_column(Numeric(10, 4), nullable=True, comment="总收益率")
+    total_return: Mapped[Decimal | None] = mapped_column(Numeric(20, 4), nullable=True, comment="累计盈亏绝对金额")
+    return_pct: Mapped[Decimal | None] = mapped_column(Numeric(10, 4), nullable=True, comment="收益率百分比")
     currency: Mapped[str] = mapped_column(String(8), default="CNY")
     is_active: Mapped[bool] = mapped_column(default=True)
 

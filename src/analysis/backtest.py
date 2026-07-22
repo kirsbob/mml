@@ -174,3 +174,46 @@ class BacktestEngine:
             equity_curve=[round(v, 2) for v in equity_curve],
             trades=trades,
         )
+
+    async def compare_strategies(
+        self,
+        fund_ids: list[int],
+        initial_capital: Decimal = Decimal("100000"),
+        start_date: date | None = None,
+        end_date: date | None = None,
+    ) -> dict[str, BacktestResult]:
+        """Compare multiple strategies: equal-weight, momentum, minimum-variance."""
+        n = len(fund_ids)
+        strategies: dict[str, list[Decimal]] = {}
+
+        # Equal weight
+        eq_w = Decimal("1.0") / Decimal(str(n))
+        strategies["equal_weight"] = [eq_w] * n
+
+        # Risk parity (inverse volatility weight)
+        if n > 1:
+            from collections import defaultdict
+            vols: dict[int, float] = {}
+            for fid in fund_ids:
+                navs = await self._nav_repo.list_by_date_range(fid, start_date or (end_date or date.today()) - timedelta(days=90), end_date or date.today())
+                if len(navs) >= 2:
+                    sorted_navs = sorted(navs, key=lambda x: x.nav_date)
+                    rets = []
+                    for i in range(1, len(sorted_navs)):
+                        if sorted_navs[i-1].unit_nav and sorted_navs[i-1].unit_nav > 0:
+                            rets.append(float(sorted_navs[i].unit_nav) / float(sorted_navs[i-1].unit_nav) - 1)
+                    if rets:
+                        vols[fid] = (sum((r - sum(rets)/len(rets))**2 for r in rets) / len(rets)) ** 0.5
+
+            if vols:
+                inv_vols = {fid: 1.0 / max(v, 1e-6) for fid, v in vols.items()}
+                total_inv = sum(inv_vols.values())
+                strategies["risk_parity"] = [Decimal(str(inv_vols.get(fid, 1.0/n) / total_inv)) for fid in fund_ids]
+
+        results: dict[str, BacktestResult] = {}
+        for name, weights in strategies.items():
+            if sum(float(w) for w in weights) < 0.001:
+                continue
+            results[name] = await self.run(fund_ids, weights, initial_capital, start_date, end_date)
+
+        return results

@@ -14,21 +14,22 @@ from src.agent.risk import RiskAgent
 from src.agent.scheduler import SchedulerAgent
 from src.agent.sentiment import SentimentAgent
 from src.agent.strategy import StrategyAgent
+from src.llm.base import LLMProvider
 
 
-def build_manager_agent() -> ManagerAgent:
+def build_manager_agent(llm: LLMProvider | None = None) -> ManagerAgent:
     manager = ManagerAgent()
     for agent in [
-        MarketAgent(),
-        NewsAgent(),
-        MacroAgent(),
-        FundAgent(),
-        PolicyAgent(),
-        SentimentAgent(),
-        ResearchAgent(),
-        RiskAgent(),
-        StrategyAgent(),
-        PortfolioAgent(),
+        MarketAgent(llm=llm),
+        NewsAgent(llm=llm),
+        MacroAgent(llm=llm),
+        FundAgent(llm=llm),
+        PolicyAgent(llm=llm),
+        SentimentAgent(llm=llm),
+        ResearchAgent(llm=llm),
+        RiskAgent(llm=llm),
+        StrategyAgent(llm=llm),
+        PortfolioAgent(llm=llm),
         ReportAgent(),
         LearningAgent(),
         SchedulerAgent(),

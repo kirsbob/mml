@@ -18,7 +18,7 @@ class RiskService:
     async def get_rules(self, user_id: int | None = None):
         if user_id:
             return await self._rule_repo.list_by_user(user_id)
-        return await self._rule_repo.list_global()
+        return await self._rule_repo.list_all()
 
     async def create_rule(self, rule):
         return await self._rule_repo.add(rule)

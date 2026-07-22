@@ -21,7 +21,7 @@ class RiskAnalyzer(Analyzer):
                 fund_id=nav_slice.fund_id,
                 fund_code=nav_slice.fund_code,
                 period=period,
-                metrics={"max_drawdown": 0.0, "sharpe": 0.0},
+                metrics={"max_drawdown": None, "sharpe": None, "sharpe_note": "数据不足60个交易日"},
             )
 
         max_dd_float = self._max_drawdown(prices)
@@ -38,10 +38,15 @@ class RiskAnalyzer(Analyzer):
         if returns:
             ann_return = self._annualized_return(prices)
             ann_vol = self._annualized_volatility(returns)
-            metrics["sharpe"] = _decimal(self._sharpe(ann_return, ann_vol))
-            metrics["sortino"] = _decimal(self._sortino(returns, ann_return))
-            metrics["calmar"] = _decimal(self._calmar(ann_return, max_dd_float))
-            metrics["downside_deviation"] = _decimal(self._downside_deviation(returns))
+            if ann_vol is not None:
+                metrics["sharpe"] = _decimal(self._sharpe(ann_return, ann_vol))
+                metrics["sortino"] = _decimal(self._sortino(returns, ann_return))
+                metrics["calmar"] = _decimal(self._calmar(ann_return, max_dd_float))
+                metrics["downside_deviation"] = _decimal(self._downside_deviation(returns))
+            else:
+                metrics["sharpe"] = None
+                metrics["sortino"] = None
+                metrics["sharpe_note"] = "数据不足60个交易日"
 
         return AnalyzerResult(
             fund_id=nav_slice.fund_id,
@@ -113,14 +118,16 @@ class RiskAnalyzer(Analyzer):
             return 0.0
         return (total_return ** (1.0 / years)) - 1.0
 
-    def _annualized_volatility(self, returns: list[float]) -> float:
-        if len(returns) < 2:
-            return 0.0
+    def _annualized_volatility(self, returns: list[float]) -> float | None:
+        if len(returns) < 20:
+            return None
         mean = sum(returns) / len(returns)
         variance = sum((r - mean) ** 2 for r in returns) / (len(returns) - 1)
         return math.sqrt(variance) * math.sqrt(252)
 
-    def _sharpe(self, ann_return: float, ann_vol: float) -> float:
+    def _sharpe(self, ann_return: float, ann_vol: float | None) -> float | None:
+        if ann_vol is None or ann_vol <= 0:
+            return None
         return _safe_div(ann_return - self.RISK_FREE_RATE, ann_vol)
 
     def _sortino(self, returns: list[float], ann_return: float) -> float:

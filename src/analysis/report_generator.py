@@ -152,9 +152,10 @@ class ReportGenerator:
             name = f"{fund.code} {fund.name}"
             analysis = await self._analysis_repo.get_latest_by_fund(pf.fund_id)
             if analysis:
+                sharpe_str = self._fmt(analysis.sharpe) if analysis.sharpe is not None else "N/A(数据不足)"
                 lines.append(
                     f"- **{name}** — 收益率 {self._pct(analysis.return_rate)}, "
-                    f"Sharpe {self._fmt(analysis.sharpe)}, "
+                    f"Sharpe {sharpe_str}, "
                     f"最大回撤 {self._pct(analysis.max_drawdown)}"
                 )
             else:

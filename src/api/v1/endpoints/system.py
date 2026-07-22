@@ -1,6 +1,7 @@
 from fastapi import APIRouter, Depends, Query
 from datetime import date
 from decimal import Decimal
+import dataclasses
 from pydantic import BaseModel
 
 from src.api.v1.dependencies import get_data_coordinator, get_pipeline_service
@@ -35,6 +36,7 @@ async def get_config():
         "ai_provider": settings.ai_provider or "none",
         "smtp_enabled": settings.smtp_enabled,
         "scheduler_enabled": settings.scheduler_enabled,
+        "auth_require_token": settings.auth_require_token,
         "collect_time": settings.pipeline_collect_time,
         "morning_time": settings.pipeline_morning_time,
         "midday_time": settings.pipeline_midday_time,
@@ -53,7 +55,12 @@ async def collect_data(
     if body.item_type == "funds":
         result = await coordinator.collect_all_funds()
     elif body.item_type == "navs":
-        result = await coordinator.collect_all_navs()
+        results = await coordinator.collect_all_navs()
+        return {"data": {
+            "total": sum(r.total for r in results),
+            "success": sum(r.success for r in results),
+            "failed": sum(r.failed for r in results),
+        }}
     elif body.item_type == "indices":
         result = await coordinator.collect_all_indices()
     elif body.item_type == "news":
@@ -129,4 +136,39 @@ async def run_backtest(body: BacktestRequest):
     return {"data": dataclasses.asdict(result)}
 
 
-import dataclasses  # noqa: E402
+class CompareBacktestRequest(BaseModel):
+    fund_ids: list[int]
+    initial_capital: float = 100000
+    start_date: str | None = None
+    end_date: str | None = None
+
+
+@router.post("/backtest/compare")
+async def compare_backtest_strategies(body: CompareBacktestRequest):
+    """Compare multiple backtest strategies: equal-weight, risk-parity."""
+    from src.analysis.backtest import BacktestEngine
+    engine = BacktestEngine(
+        nav_repo=await container.get_nav_repo(),
+        fund_repo=await container.get_fund_repo(),
+    )
+    start = date.fromisoformat(body.start_date) if body.start_date else None
+    end = date.fromisoformat(body.end_date) if body.end_date else None
+    results = await engine.compare_strategies(
+        fund_ids=body.fund_ids,
+        initial_capital=Decimal(str(body.initial_capital)),
+        start_date=start,
+        end_date=end,
+    )
+    return {
+        "data": {
+            name: dataclasses.asdict(r) for name, r in results.items()
+        },
+        "comparison": {
+            name: {
+                "total_return": r.total_return,
+                "sharpe": r.sharpe,
+                "max_drawdown_pct": r.max_drawdown_pct,
+            }
+            for name, r in results.items()
+        }
+    }

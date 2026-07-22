@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import logging
 from datetime import datetime
 
@@ -32,10 +33,39 @@ async def morning_pipeline_task() -> None:
 
 
 async def midday_pipeline_task() -> None:
-    """尾盘建议 + 邮件"""
+    """尾盘建议 + 邮件 + 14:50 实时估值"""
     try:
         pipeline = await container.get_pipeline_service()
         await pipeline.run(collect_navs=False, send_email=settings.pipeline_send_email)
+
+        # 14:50 Tail Market Valuation
+        try:
+            from src.trading.tail_market_pipeline import run_tail_market_valuation
+            report = await asyncio.to_thread(run_tail_market_valuation)
+            logger.info(
+                "Tail market valuation: total=%.2f PnL=%.2f alerts=%d",
+                report.get("total_value", 0),
+                report.get("total_estimated_pnl", 0),
+                report.get("alert_count", 0),
+            )
+            # Send to Telegram if configured
+            try:
+                from src.notification.channels import broadcast
+                alerts = report.get("alerts", [])
+                if alerts:
+                    body = "\n".join(
+                        f"{a['fund_code']} {a['fund_name']}: {a['action']} ({a['action_reason']})"
+                        for a in alerts[:5]
+                    )
+                    await broadcast(
+                        title=f"[FundPilot 14:50] 尾盘估值 PnL={report['total_estimated_pnl']:+.2f}",
+                        body=body,
+                    )
+            except Exception:
+                logger.debug("Broadcast skipped")
+        except Exception:
+            logger.exception("Tail market valuation failed")
+
         logger.info("Midday pipeline completed")
     except Exception:
         logger.exception("Midday pipeline failed")
@@ -118,12 +148,36 @@ async def weekly_optimization_task() -> None:
         logger.exception("Failed to run weekly optimization")
 
 
+async def match_pending_orders_task() -> None:
+    """匹配限价挂单: 净值更新后检查可成交订单。"""
+    try:
+        trading_engine = await container.get_trading_engine()
+        filled = await trading_engine.match_pending_orders()
+        if filled:
+            logger.info("Matched %d pending limit orders: %s", len(filled), filled)
+    except Exception:
+        logger.exception("Failed to match pending orders")
+
+
+async def evaluate_advice_task() -> None:
+    """每日评估过期的 AI 建议结果。"""
+    try:
+        from src.services.advice_evaluation import run_advice_evaluation
+        result = await run_advice_evaluation(
+            advice_repo=await container.get_rebalance_advice_repo(),
+            nav_repo=await container.get_nav_repo(),
+        )
+        logger.info("Advice evaluation result: %s", result)
+    except Exception:
+        logger.exception("Failed to evaluate advice")
+
+
 def setup_scheduler() -> None:
     """配置定时任务"""
     # 06:00 采集
     scheduler.add_job(
         collect_task, "cron", id="collect",
-        replace_existing=True, **_hm(settings.pipeline_collect_time),
+        replace_existing=True, coalesce=True, max_instances=1, **_hm(settings.pipeline_collect_time),
     )
     # 09:00 盘前
     scheduler.add_job(
@@ -148,18 +202,28 @@ def setup_scheduler() -> None:
     # 周报
     scheduler.add_job(
         weekly_report_task, "cron", id="weekly_report",
-        replace_existing=True, day_of_week=settings.weekly_report_day,
+        replace_existing=True, coalesce=True, max_instances=1, day_of_week=settings.weekly_report_day,
         hour=settings.daily_report_hour, minute=30,
     )
     # 月报
     scheduler.add_job(
         monthly_report_task, "cron", id="monthly_report",
-        replace_existing=True, day=settings.monthly_report_day, hour=settings.daily_report_hour,
+        replace_existing=True, coalesce=True, max_instances=1, day=settings.monthly_report_day, hour=settings.daily_report_hour,
     )
-    # 周日自动优化
+    # 周日自动优化 (默认 03:00)
     scheduler.add_job(
         weekly_optimization_task, "cron", id="weekly_optimization",
-        replace_existing=True, day_of_week="sun", hour=3, minute=0,
+        replace_existing=True, day_of_week="sun", **_hm(settings.pipeline_optimization_time),
+    )
+    # 限价单匹配（跟随采集任务后执行）
+    scheduler.add_job(
+        match_pending_orders_task, "cron", id="match_pending_orders",
+        replace_existing=True, coalesce=True, max_instances=1, **_hm(settings.pipeline_collect_time),
+    )
+    # 建议结果评估（默认 22:00）
+    scheduler.add_job(
+        evaluate_advice_task, "cron", id="evaluate_advice",
+        replace_existing=True, **_hm(settings.pipeline_evaluation_time),
     )
     logger.info(
         "Scheduler configured: collect=%s morning=%s midday=%s evening=%s",

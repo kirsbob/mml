@@ -1,8 +1,9 @@
 from fastapi import APIRouter, Depends, Query, Response
-from fastapi.responses import HTMLResponse, PlainTextResponse
+from fastapi.responses import HTMLResponse, PlainTextResponse, StreamingResponse
 
 from src.api.v1.dependencies import get_report_generator, get_report_service
 from src.analysis.report_generator import ReportGenerator
+from src.analysis.report_export import export_pdf, export_positions_csv
 from src.services.report_service import ReportService
 
 router = APIRouter(prefix="/reports", tags=["Reports"])
@@ -68,3 +69,37 @@ pre{{white-space:pre-wrap;background:#f8f9fa;padding:10px;border-radius:6px}}</s
 <body><h1>FundPilot Report</h1><pre>{content}</pre></body></html>"""
         return HTMLResponse(content=html, headers={"Content-Disposition": "attachment; filename=\"report.html\""})
     return PlainTextResponse(content=content, headers={"Content-Disposition": "attachment; filename=\"report.md\""})
+
+
+@router.get("/{report_id}/pdf")
+async def download_report_pdf(
+    report_id: int,
+    report_service: ReportService = Depends(get_report_service),
+):
+    """导出报告为 PDF 文件。"""
+    r = await report_service.get_report(report_id)
+    if not r:
+        return {"data": None, "error": "Report not found"}
+    pdf_bytes = export_pdf(r)
+    return StreamingResponse(
+        io.BytesIO(pdf_bytes),
+        media_type="application/pdf",
+        headers={"Content-Disposition": "attachment; filename=\"report.pdf\""},
+    )
+
+
+@router.get("/positions/csv")
+async def download_positions_csv(user_id: int = Query(1)):
+    """导出当前持仓为 CSV 文件。"""
+    from src.core.container import container
+    engine = await container.get_trading_engine()
+    summary = await engine.get_portfolio_summary(user_id)
+    csv_str = export_positions_csv(summary.positions)
+    return StreamingResponse(
+        iter([csv_str]),
+        media_type="text/csv",
+        headers={"Content-Disposition": "attachment; filename=\"positions.csv\""},
+    )
+
+
+import io  # noqa: E402

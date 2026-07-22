@@ -49,3 +49,48 @@ async def get_fund_analysis(
     if not fund:
         return {"data": None, "error": "Fund not found"}
     return {"data": await analysis_service.get_fund_analysis(fund.id)}
+
+
+@router.get("/snapshot/live")
+async def get_live_snapshot(
+    fund_codes: str = Query("", description="逗号分隔的基金代码"),
+    fund_service: FundService = Depends(get_fund_service),
+):
+    """获取持仓基金的实时快照（ETF盘中价 + 普通基金盘中估值）。
+
+    仅在中国 A 股交易时段（9:30-15:00 CST）有效，其他时段返回最新官方净值。
+    """
+    codes = [c.strip() for c in fund_codes.split(",") if c.strip()]
+    if not codes:
+        return {"data": {}, "message": "请提供 fund_codes 参数（逗号分隔）"}
+
+    from src.data.realtime import RealtimeCollector
+    collector = RealtimeCollector()
+
+    # Get holdings info
+    holdings = []
+    for code in codes:
+        fund = await fund_service.get_fund_by_code(code)
+        if fund:
+            holdings.append({"fund_code": code, "fund_id": fund.id})
+
+    snaps = await collector.get_holdings_snapshot(holdings)
+
+    # Fill in latest NAV from DB for any missing
+    for code in codes:
+        if code not in snaps:
+            fund = await fund_service.get_fund_by_code(code)
+            if fund:
+                navs = await fund_service.get_nav_history(fund.id, 1)
+                if navs:
+                    snaps[code] = {
+                        "fund_code": code,
+                        "latest_nav": navs[0].get("unit_nav") if navs else None,
+                        "nav_date": str(navs[0].get("nav_date", "")) if navs else "",
+                        "source": "database",
+                    }
+
+    return {
+        "data": {k: v.to_dict() if hasattr(v, "to_dict") else v for k, v in snaps.items()},
+        "note": "实时估值仅交易时段有效，ETF实时价全时段可用。"
+    }

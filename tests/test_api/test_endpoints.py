@@ -58,7 +58,16 @@ def override_deps():
     risk_svc.resolve_alert.return_value = True
 
     user_svc = AsyncMock(spec=UserService)
-    user_svc.get_by_username.return_value = None
+
+    _registered_user = FakeObj(
+        id=1, username="t", email="t@t.com", hashed_password="$sha256$148de9c5a7a44d19e56cd9ae1a554bf67847afb0c58f6e12fa29ac7ddfca9940",
+    )
+
+    async def _get_by_username(uname):
+        return _registered_user if uname == "t" else None
+
+    user_svc.get_by_username.side_effect = _get_by_username
+    user_svc.get_by_email.return_value = None
     user_svc.create_user.return_value = FakeObj(id=1, username="test", email="test@test.com", is_active=True)
     user_svc.get_user.return_value = FakeObj(id=1, username="test")
 
@@ -94,7 +103,7 @@ def override_deps():
 
     coordinator = AsyncMock(spec=DataCoordinator)
     coordinator.collect_all_funds.return_value = FakeResult()
-    coordinator.collect_all_navs.return_value = FakeResult()
+    coordinator.collect_all_navs.return_value = [FakeResult()]
     coordinator.collect_all_indices.return_value = FakeResult()
 
     trading_engine = AsyncMock(spec=TradingEngine)
@@ -143,6 +152,10 @@ def override_deps():
          "priority": "high", "action": "do something", "created_at": "2026-01-01"},
     ]
 
+    nav_repo = AsyncMock()
+    nav_repo.get_latest_nav.return_value = None
+    nav_repo.list_by_date_range.return_value = []
+
     deps = {
         "get_fund_service": lambda: fund_svc,
         "get_portfolio_service": lambda: port_svc,
@@ -161,6 +174,7 @@ def override_deps():
         "get_performance_tracker": lambda: performance_tracker,
         "get_parameter_optimizer": lambda: parameter_optimizer,
         "get_suggestion_engine": lambda: suggestion_engine,
+        "get_nav_repo": lambda: nav_repo,
     }
 
     from src.api.v1 import dependencies as deps_module
@@ -212,7 +226,7 @@ async def test_get_fund_not_found(client: AsyncClient) -> None:
 
 @pytest.mark.asyncio
 async def test_auth_register(client: AsyncClient) -> None:
-    response = await client.post("/api/v1/auth/register", json={"username": "t", "email": "t@t.com", "password": "p"})
+    response = await client.post("/api/v1/auth/register", json={"username": "newuser", "email": "new@test.com", "password": "secret123"})
     assert response.status_code == 200
 
 
@@ -385,7 +399,7 @@ async def test_dashboard_html(client: AsyncClient) -> None:
     assert "FundPilot" in html
     assert "dashboard" in html.lower()
     assert "bootstrap" in html.lower()
-    assert "chart.js" in html.lower()
+    assert "chart" in html.lower()
 
 
 @pytest.mark.asyncio

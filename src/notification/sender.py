@@ -4,6 +4,7 @@ import asyncio
 import logging
 import smtplib
 import ssl
+from email.mime.application import MIMEApplication
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 from email.utils import formatdate
@@ -43,6 +44,7 @@ class EmailSender:
         subject: str,
         html: str,
         text: str | None = None,
+        attachments: list[tuple[str, bytes, str]] | None = None,
         retries: int = 3,
         timeout: float = 20.0,
     ) -> bool:
@@ -50,13 +52,25 @@ class EmailSender:
             logger.warning("SMTP disabled or not configured; skipping email to %s", to_addr)
             return False
 
-        msg = MIMEMultipart("alternative")
+        msg = MIMEMultipart("alternative" if not attachments else "mixed")
+        if attachments:
+            msg = MIMEMultipart("mixed")
+            alt = MIMEMultipart("alternative")
+            alt.attach(MIMEText(text or html, "plain", "utf-8"))
+            alt.attach(MIMEText(html, "html", "utf-8"))
+            msg.attach(alt)
+            for filename, data, mime_type in attachments:
+                part = MIMEApplication(data, _subtype=mime_type.split("/")[-1] if "/" in mime_type else "octet-stream")
+                part.add_header("Content-Disposition", "attachment", filename=filename)
+                msg.attach(part)
+        else:
+            msg.attach(MIMEText(text or html, "plain", "utf-8"))
+            msg.attach(MIMEText(html, "html", "utf-8"))
+
         msg["From"] = self.from_addr
         msg["To"] = to_addr
         msg["Subject"] = subject
         msg["Date"] = formatdate(localtime=True)
-        msg.attach(MIMEText(text or html, "plain", "utf-8"))
-        msg.attach(MIMEText(html, "html", "utf-8"))
 
         for attempt in range(1, retries + 1):
             try:

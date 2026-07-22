@@ -67,6 +67,16 @@ class ManualBroker:
             cost = pos["avg_cost"] or 0
             return_pct = ((price - cost) / cost * 100) if cost > 0 else 0
 
+            # Look up fund analysis metrics for smarter thresholds
+            try:
+                from src.repository.fund_repository import FundRepository
+                fund_repo = FundRepository(self._nav_repo._session)
+                fund = await fund_repo.get(fid)
+                fund_name = fund.name if fund else ""
+            except Exception:
+                fund_name = ""
+
+            # Risk-based thresholds
             if return_pct > 20:
                 sell_shares = (shares * Decimal("0.3")).quantize(Decimal("0.01"))
                 instructions.append({
@@ -76,14 +86,32 @@ class ManualBroker:
                     "reason": f"收益 {return_pct:.1f}% > 20%，建议止盈 30%",
                     "priority": "high",
                 })
+            elif return_pct > 10:
+                sell_shares = (shares * Decimal("0.15")).quantize(Decimal("0.01"))
+                instructions.append({
+                    "fund_id": fid,
+                    "direction": "sell",
+                    "shares": sell_shares,
+                    "reason": f"收益 {return_pct:.1f}%，建议获利减持 15%",
+                    "priority": "medium",
+                })
             elif return_pct < -15:
                 buy_shares = (shares * Decimal("0.2")).quantize(Decimal("0.01"))
                 instructions.append({
                     "fund_id": fid,
                     "direction": "buy",
                     "shares": buy_shares,
-                    "reason": f"亏损 {return_pct:.1f}% < -15%，建议补仓 20%",
+                    "reason": f"亏损 {return_pct:.1f}% < -15%，触发分批补仓",
                     "priority": "high",
+                })
+            elif return_pct < -8:
+                buy_shares = (shares * Decimal("0.1")).quantize(Decimal("0.01"))
+                instructions.append({
+                    "fund_id": fid,
+                    "direction": "buy",
+                    "shares": buy_shares,
+                    "reason": f"亏损 {return_pct:.1f}%，建议适度补仓",
+                    "priority": "medium",
                 })
 
         return instructions

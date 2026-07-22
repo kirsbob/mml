@@ -19,6 +19,7 @@ from src.services.risk_service import RiskService
 from src.services.user_service import UserService
 from src.services.pipeline_service import PipelineService
 from src.notification.service import NotificationService
+from src.repository.nav_repository import NavHistoryRepository
 from src.trading.engine import TradingEngine
 
 
@@ -96,3 +97,7 @@ async def get_pipeline_service() -> "PipelineService":
 
 async def get_notification_service() -> "NotificationService":
     return container.get_notification_service()
+
+
+async def get_nav_repo() -> NavHistoryRepository:
+    return await container.get_nav_repo()

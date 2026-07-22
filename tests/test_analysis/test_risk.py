@@ -67,7 +67,7 @@ async def test_sortino(analyzer: RiskAnalyzer) -> None:
 
 @pytest.mark.asyncio
 async def test_calmar(analyzer: RiskAnalyzer) -> None:
-    prices = [1.0, 1.1, 1.2, 1.0, 0.9, 1.1, 1.2]
+    prices = [1.0 + i * 0.002 for i in range(30)]  # 30 points for vol calculation
     sl = _make_slice(prices)
     result = await analyzer.analyze(sl, AnalysisPeriod.YEAR)
     assert result.get("calmar") is not None
@@ -77,4 +77,4 @@ async def test_calmar(analyzer: RiskAnalyzer) -> None:
 async def test_insufficient_data(analyzer: RiskAnalyzer) -> None:
     sl = _make_slice([1.0])
     result = await analyzer.analyze(sl, AnalysisPeriod.YEAR)
-    assert result.get("max_drawdown") == Decimal("0")
+    assert result.get("max_drawdown") is None

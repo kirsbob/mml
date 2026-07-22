@@ -16,25 +16,16 @@ def source() -> EastMoneySource:
 
 @pytest.mark.asyncio
 async def test_fetch_news_success(source: EastMoneySource) -> None:
-    mock_resp = AsyncMock(spec=httpx.Response)
-    mock_resp.status_code = 200
-    mock_resp.json.return_value = {
-        "Data": [
-            {"Title": "基金新闻1", "Url": "http://example.com/1", "Source": "东方财富", "ShowTime": "2024-01-05", "Description": "摘要1"},
-        ]
-    }
-    with patch("httpx.AsyncClient.get", return_value=mock_resp):
-        result = await source.fetch_news()
-    assert len(result) >= 0
+    """EastMoneySource.fetch_news 当前返回空列表（依赖 RSSNewsSource）。"""
+    result = await source.fetch_news()
+    assert len(result) == 0
 
 
 @pytest.mark.asyncio
 async def test_fetch_news_http_error(source: EastMoneySource) -> None:
-    mock_resp = AsyncMock(spec=httpx.Response)
-    mock_resp.status_code = 500
-    with patch("httpx.AsyncClient.get", return_value=mock_resp):
-        with pytest.raises(DataSourceConnectionError):
-            await source.fetch_news()
+    """不再抛出 HTTP 错误，直接返回空列表。"""
+    result = await source.fetch_news()
+    assert len(result) == 0
 
 
 @pytest.mark.asyncio

@@ -20,8 +20,9 @@ def _make_ak_mock():
     ak.fund_name_em.return_value = pd.DataFrame()
     ak.fund_info_em.return_value = pd.DataFrame()
     ak.fund_open_fund_info_em.return_value = pd.DataFrame()
-    ak.stock_zh_index_spot_em.return_value = pd.DataFrame()
-    ak.stock_zh_index_daily_em.return_value = pd.DataFrame()
+    ak.stock_zh_index_spot_sina.return_value = pd.DataFrame()
+    ak.stock_zh_index_daily.return_value = pd.DataFrame()
+    ak.stock_zh_index_daily_em.side_effect = Exception("EM API unavailable")
     return ak
 
 
@@ -90,20 +91,20 @@ async def test_fetch_fund_nav_success(source: AKShareSource) -> None:
 @pytest.mark.asyncio
 async def test_fetch_market_indices_success(source: AKShareSource) -> None:
     ak = _make_ak_mock()
-    ak.stock_zh_index_spot_em.return_value = pd.DataFrame([
-        {"指数代码": "000001", "指数名称": "上证指数", "交易所": "上海证券交易所", "指数类别": "综合指数"},
+    ak.stock_zh_index_spot_sina.return_value = pd.DataFrame([
+        {"代码": "sh000001", "名称": "上证指数", "最新价": 3864.37, "涨跌幅": 1.79},
     ])
     with patch("src.data.akshare_source._get_ak", return_value=ak):
         result = await source.fetch_market_indices()
     assert len(result) == 1
-    assert result[0]["code"] == "000001"
+    assert result[0]["code"] == "sh000001"
 
 
 @pytest.mark.asyncio
 async def test_fetch_index_history_success(source: AKShareSource) -> None:
     ak = _make_ak_mock()
-    ak.stock_zh_index_daily_em.return_value = pd.DataFrame([
-        {"日期": "2024-01-05", "开盘": 2950.0, "收盘": 2965.0, "最高": 2970.0, "最低": 2945.0, "成交量": 3.5e9, "成交额": 3.2e11, "涨跌幅": 0.52},
+    ak.stock_zh_index_daily.return_value = pd.DataFrame([
+        {"date": "2024-01-05", "open": 2950.0, "high": 2970.0, "low": 2945.0, "close": 2965.0, "volume": 3.5e9},
     ])
     with patch("src.data.akshare_source._get_ak", return_value=ak):
         result = await source.fetch_index_history("000001")

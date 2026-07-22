@@ -57,3 +57,11 @@ class SimulatedOrderRepository(Repository[SimulatedOrder]):
             .limit(limit)
         )
         return list(result.scalars().all())
+
+    async def list_pending(self) -> list[SimulatedOrder]:
+        result = await self._session.execute(
+            select(SimulatedOrder)
+            .where(SimulatedOrder.status == "pending")
+            .order_by(SimulatedOrder.created_at.asc())
+        )
+        return list(result.scalars().all())

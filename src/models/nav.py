@@ -24,5 +24,6 @@ class NavHistory(Base):
     daily_return: Mapped[Decimal | None] = mapped_column(Numeric(8, 4), nullable=True, comment="日收益率%")
     fund_scale: Mapped[Decimal | None] = mapped_column(Numeric(20, 4), nullable=True, comment="当日规模")
     source: Mapped[str | None] = mapped_column(String(32), nullable=True, comment="数据来源")
+    nav_type: Mapped[str] = mapped_column(String(16), default="official", comment="official/estimated")
 
     fund: Mapped[Fund] = relationship("Fund", back_populates="nav_history")

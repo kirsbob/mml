@@ -57,14 +57,26 @@ class Settings(BaseSettings):
     weekly_report_day: int = 5
     monthly_report_day: int = 1
 
+    # Auth
+    auth_require_token: bool = False
+
     # Pipeline schedule (24h hour:minute, Asia/Shanghai)
     pipeline_collect_time: str = "06:00"
     pipeline_morning_time: str = "09:00"
     pipeline_midday_time: str = "14:50"
     pipeline_evening_time: str = "20:00"
+    pipeline_optimization_time: str = "03:00"
+    pipeline_evaluation_time: str = "22:00"
     pipeline_user_id: int = 1
     pipeline_collect_navs: bool = True
     pipeline_send_email: bool = True
+
+    # Advice evaluation
+    advice_evaluation_days: int = 7
+    advice_noise_threshold: float = 0.01  # 1%
+
+    # Market indices to track (semicolon separated codes)
+    tracked_indices: str = "sh000001,sz399001,sz399006,sh000688,sh000016,sh000300,sh000905"
 
     # SMTP / Email notification
     smtp_enabled: bool = False
@@ -75,6 +87,14 @@ class Settings(BaseSettings):
     smtp_from: str = ""
     smtp_to: str = ""
     smtp_use_ssl: bool = True
+
+    # Telegram notification (reserved; set token + chat_id to enable)
+    telegram_bot_token: str = ""
+    telegram_chat_id: str = ""
+
+    # WeChat notification (ServerChan or PushPlus)
+    wechat_sendkey: str = ""
+    wechat_pushplus_token: str = ""
 
     @property
     def data_path(self) -> Path:

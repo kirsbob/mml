@@ -1,6 +1,10 @@
 from __future__ import annotations
 
-from sqlalchemy import select
+from __future__ import annotations
+
+from datetime import datetime, timedelta
+
+from sqlalchemy import and_, select, update
 
 from src.models.advice import AIAdvice, RebalanceAdvice
 from src.repository.base import Repository
@@ -41,3 +45,39 @@ class RebalanceAdviceRepository(Repository[RebalanceAdvice]):
             .limit(1)
         )
         return result.scalar_one_or_none()
+
+    async def list_unevaluated(self, days: int = 7) -> list[RebalanceAdvice]:
+        cutoff = datetime.now() - timedelta(days=days)
+        result = await self._session.execute(
+            select(RebalanceAdvice)
+            .where(
+                and_(
+                    RebalanceAdvice.outcome_evaluated == False,
+                    RebalanceAdvice.created_at < cutoff,
+                    RebalanceAdvice.direction.isnot(None),
+                    RebalanceAdvice.nav_at_generation.isnot(None),
+                )
+            )
+            .order_by(RebalanceAdvice.created_at.asc())
+        )
+        return list(result.scalars().all())
+
+    async def list_by_direction(self, direction: str) -> list[RebalanceAdvice]:
+        return await self.list(direction=direction)
+
+    async def bulk_update_outcomes(self, updates: list[dict]) -> int:
+        count = 0
+        for item in updates:
+            stmt = (
+                update(RebalanceAdvice)
+                .where(RebalanceAdvice.id == item["id"])
+                .values(
+                    outcome_evaluated=item.get("outcome_evaluated", True),
+                    outcome_verdict=item.get("outcome_verdict", "pending"),
+                    nav_current=item.get("nav_current"),
+                )
+            )
+            await self._session.execute(stmt)
+            count += 1
+        await self._session.commit()
+        return count
